@@ -3,6 +3,12 @@
 
 declare(strict_types=1);
 
+if (($argv[1] ?? null) === '--help') {
+    echo "Commands:\n  exec  Run one prompt\n";
+
+    exit;
+}
+
 file_put_contents((string) getenv('MUSE_TEST_PID'), (string) getmypid());
 file_put_contents((string) getenv('MUSE_TEST_CWD'), (string) getcwd());
 if (getenv('MUSE_TEST_MODE') === 'exit') {

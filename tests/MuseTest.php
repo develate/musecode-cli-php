@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Develate\MusecodeCli\Tests;
 
 use Develate\MusecodeCli\Exception\InvalidOptions;
+use Develate\MusecodeCli\Exception\MuseException;
 use Develate\MusecodeCli\Muse;
+use Develate\MusecodeCli\Quota\Quota;
 use Develate\MusecodeCli\SessionOptions;
 use Develate\MusecodeCli\Tests\Support\FakeTransport;
 use Develate\MusecodeCli\Transport\RunMode;
@@ -89,10 +91,11 @@ final class MuseTest extends TestCase
         $transport = new FakeTransport;
         $muse = new Muse('muse', $transport);
 
-        $session = $muse->session(new SessionOptions(cwd: sys_get_temp_dir()));
+        $session = $muse->in(sys_get_temp_dir())->session();
         $session->query('first');
 
         $this->assertSame('session-one', $session->id());
+        $this->assertSame(sys_get_temp_dir(), $transport->requests[0]->cwd());
 
         $session->stream('second')->result();
         $modes = array_map(
@@ -103,10 +106,83 @@ final class MuseTest extends TestCase
         $this->assertSame([RunMode::Start, RunMode::Resume], $modes);
     }
 
+    public function testQuotaReadsSubscriptionWindowsFromTheCli(): void
+    {
+        $binary = self::quotaStub('{"schemaVersion":1,"allowance":{"tier":"Muse Code Everyday Usage","window":{"usedPercent":9,"resetsAtMs":1793961242000},"weekly":{"usedPercent":3,"resetsAtMs":1794182400000}}}');
+
+        $quota = (new Muse($binary, env: ['TZ' => 'Europe/Vienna']))->quota();
+
+        $this->assertSame(Quota::SOURCE_CLI, $quota->source);
+        $this->assertSame('Muse Code Everyday Usage', $quota->planName);
+        $this->assertSame(9.0, $quota->currentUsedPercent);
+        $this->assertSame(3.0, $quota->weeklyUsedPercent);
+        $this->assertSame('11:34 AM', $quota->currentReset);
+        $this->assertSame('2026-11-06T10:34:02+00:00', $quota->currentResetsAt?->format(DATE_ATOM));
+        $this->assertSame('2026-11-09T00:00:00+00:00', $quota->weeklyResetsAt?->format(DATE_ATOM));
+    }
+
+    public function testQuotaExplainsWhyApiKeyAuthenticationHasNoAllowance(): void
+    {
+        $binary = self::quotaStub('{"schemaVersion":1,"allowance":null,"reason":"api_key","hint":null}');
+
+        $this->expectException(MuseException::class);
+        $this->expectExceptionMessage('subscription allowance is unavailable with an API key');
+
+        (new Muse($binary))->quota();
+    }
+
+    public function testQuotaReportsAnUnavailableAllowanceWhenTheServerSendsNoUsage(): void
+    {
+        $binary = self::quotaStub('{"allowance":null,"hint":"the server sent no usage data for this subscription; this can happen before your first use in a new window","reason":"server_sent_no_usage","schemaVersion":1}');
+
+        $quota = (new Muse($binary))->quota();
+
+        $this->assertSame(Quota::SOURCE_CLI, $quota->source);
+        $this->assertTrue($quota->isUnavailable());
+        $this->assertSame(Quota::UNAVAILABLE_SERVER_SENT_NO_USAGE, $quota->unavailableReason);
+        $this->assertStringContainsString('before your first use in a new window', (string) $quota->unavailableHint);
+        $this->assertNull($quota->currentUsedPercent);
+        $this->assertNull($quota->weeklyUsedPercent);
+    }
+
+    public function testQuotaReportsAnUnavailableAllowanceWithoutASubscription(): void
+    {
+        $binary = self::quotaStub('{"schemaVersion":1,"allowance":null,"reason":"no_allowance","hint":null}');
+
+        $quota = (new Muse($binary))->quota();
+
+        $this->assertSame(Quota::UNAVAILABLE_NO_ALLOWANCE, $quota->unavailableReason);
+        $this->assertNull($quota->unavailableHint);
+    }
+
+    public function testQuotaRejectsAnUnknownMissingAllowanceReason(): void
+    {
+        $binary = self::quotaStub('{"schemaVersion":1,"allowance":null,"reason":"something_new"}');
+
+        $this->expectException(MuseException::class);
+        $this->expectExceptionMessage('did not report a subscription allowance');
+
+        (new Muse($binary))->quota();
+    }
+
+    private static function quotaStub(string $response): string
+    {
+        return self::stub(sprintf(<<<'PHP'
+            if ($argv[1] === '--help') {
+                echo "Commands:\n  usage  Show your subscription allowance\n";
+            } elseif ($argv === ['Standard input code', 'usage', '--json'] && getenv('MUSE_LOGIN') === '0'
+                && getenv('MUSE_NO_AUTO_UPDATE') === '1') {
+                echo %s;
+            } else {
+                exit(1);
+            }
+            PHP, var_export($response, true)));
+    }
+
     private static function stub(string $php): string
     {
         $path = sys_get_temp_dir().'/muse-stub-'.substr(sha1($php), 0, 12).'.sh';
-        file_put_contents($path, sprintf("#!/bin/sh\nexec %s -r %s\n", escapeshellarg(PHP_BINARY), escapeshellarg($php)));
+        file_put_contents($path, sprintf("#!/bin/sh\nexec %s -r %s -- \"\$@\"\n", escapeshellarg(PHP_BINARY), escapeshellarg($php)));
         chmod($path, 0700);
 
         return $path;

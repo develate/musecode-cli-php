@@ -12,6 +12,7 @@ use Develate\MusecodeCli\Models\PtyModelReader;
 use Develate\MusecodeCli\Process\MuseExecutable;
 use Develate\MusecodeCli\Quota\PtyQuotaReader;
 use Develate\MusecodeCli\Quota\Quota;
+use Develate\MusecodeCli\Quota\QuotaReader;
 use Develate\MusecodeCli\SessionLog\SessionLogReader;
 use Develate\MusecodeCli\Transport\ExecTransport;
 use Develate\MusecodeCli\Transport\RunMode;
@@ -22,10 +23,8 @@ use Symfony\Component\Process\Process;
 /**
  * The entry point: a `muse` binary plus the environment it runs under.
  *
- * The environment is deliberately one setting for the whole object. `--version`,
- * session logs and every run have to observe the same `HOME` and the same
- * `META_API_KEY`, or a host managing several accounts would report one
- * identity and run as another.
+ * CLI probes and runs share this client's environment. The SDK also uses it
+ * to locate file-based configuration and session logs.
  */
 final class Muse
 {
@@ -160,7 +159,7 @@ final class Muse
 
     public function quota(): Quota
     {
-        return (new PtyQuotaReader)->read($this->binary, $this->env, $this->timeout ?? 30.0);
+        return (new QuotaReader(new PtyQuotaReader))->read($this->binary, $this->env, $this->timeout ?? 30.0);
     }
 
     /**
@@ -185,11 +184,8 @@ final class Muse
     }
 
     /**
-     * Whether this binary and environment are signed in.
-     *
-     * `muse login` writes `auth.json` under the configuration home and
-     * `META_API_KEY` takes priority over it, so either one counts. Nothing is
-     * executed: this must stay safe to call during a render.
+     * A local authentication hint based on the environment key or auth file.
+     * The check reads no credential store and makes no network request.
      */
     public function isAuthenticated(): bool
     {
@@ -203,7 +199,7 @@ final class Muse
     }
 
     /**
-     * Where this binary and environment keep their credentials.
+     * Path to the CLI's file-based authentication state.
      */
     public function authFilePath(): string
     {
@@ -251,14 +247,12 @@ final class Muse
 
     private function resolveOptions(?SessionOptions $options): SessionOptions
     {
-        $options ??= new SessionOptions(cwd: '');
-
-        if ($options->cwd !== '') {
+        if ($options !== null) {
             return $options;
         }
 
         $cwd = $this->defaultCwd ?? getcwd();
 
-        return $options->withCwd(is_string($cwd) && $cwd !== '' ? $cwd : '.');
+        return new SessionOptions(cwd: is_string($cwd) && $cwd !== '' ? $cwd : '.');
     }
 }

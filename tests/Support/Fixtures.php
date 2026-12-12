@@ -49,4 +49,34 @@ final class Fixtures
             'payload' => ['kind' => 'run_output_delta', 'text' => $text],
         ]);
     }
+
+    public static function usage(string $runId, string $sessionId = 'session-one', array $overrides = []): string
+    {
+        return (string) json_encode([
+            'schema_version' => 1,
+            'stream' => ['kind' => 'exec.usage', 'id' => $sessionId],
+            'sequence' => 1,
+            'payload_type' => 'run.usage',
+            'payload_schema_version' => 1,
+            'payload' => array_replace([
+                'kind' => 'run_usage',
+                'command_id' => $runId,
+                'run_stream' => ['kind' => 'run', 'id' => $runId],
+                'models' => [[
+                    'model' => 'muse-spark-1.3',
+                    'input_tokens' => 100,
+                    'cached_tokens' => 60,
+                    'output_tokens' => 15,
+                    'reasoning_tokens' => 5,
+                    'calls' => 1,
+                ]],
+                'calls' => 1,
+                'completed_calls' => 1,
+                'failed_calls' => 0,
+                'cancelled_calls' => 0,
+                'children_included' => false,
+                'allowance' => null,
+            ], $overrides),
+        ]);
+    }
 }

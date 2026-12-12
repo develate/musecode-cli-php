@@ -60,7 +60,7 @@ final class ArgumentBuilderTest extends TestCase
                 approvalMode: ApprovalMode::Never,
                 permissionProfile: 'profile-one',
                 workspace: '/tmp/ws',
-                sandboxNetwork: SandboxNetwork::Restricted,
+                sandboxNetwork: SandboxNetwork::Unrestricted,
                 disableWrite: true,
                 disableShell: true,
                 disableWebTools: true,
@@ -69,7 +69,7 @@ final class ArgumentBuilderTest extends TestCase
                 baseUrl: 'https://example.test',
                 provider: 'meta',
             ),
-            new RunOptions(images: ['/tmp/shot.png']),
+            new RunOptions(images: ['/tmp/shot.png'], outputSchemaPath: '/tmp/output schema.json'),
         ));
 
         foreach ([
@@ -79,11 +79,12 @@ final class ArgumentBuilderTest extends TestCase
             ['--approval-mode', 'never'],
             ['--permission-profile', 'profile-one'],
             ['--workspace', '/tmp/ws'],
-            ['--sandbox-network', 'restricted'],
+            ['--sandbox-network', 'unrestricted'],
             ['--max-model-steps', '10'],
             ['--max-tool-output-bytes', '1024'],
             ['--base-url', 'https://example.test'],
             ['--image', '/tmp/shot.png'],
+            ['--output-schema', '/tmp/output schema.json'],
         ] as [$flag, $value]) {
             $position = array_search($flag, $command, true);
             $this->assertNotFalse($position, $flag);
@@ -114,5 +115,29 @@ final class ArgumentBuilderTest extends TestCase
         ));
 
         $this->assertNotContains('--approval-mode', $command);
+    }
+
+    public function testResumeSendsExplicitApprovalAndQuestionPolicy(): void
+    {
+        $options = (new SessionOptions(cwd: '/tmp/app', approvalMode: ApprovalMode::OnRequest))
+            ->with(disableRequestUserInput: true, allowWorkspaceSwitch: true)
+            ->withModel('muse-spark-1.3');
+        $command = (new ArgumentBuilder)->build('muse', new RunRequest(
+            RunMode::Resume, 'session-one', 'hi', $options, new RunOptions(noSessionLog: true),
+        ));
+
+        $this->assertSame(
+            ['muse', 'exec', '--json', '--session-id', 'session-one', '--model', 'muse-spark-1.3',
+                '--approval-mode', 'on-request', '--workspace', '/tmp/app', '--allow-workspace-switch',
+                '--disable-request-user-input', '--no-session-log', '--', 'hi'],
+            $command,
+        );
+    }
+
+    public function testToolOutputCapRejectsValuesBelowTheCliMinimum(): void
+    {
+        $this->expectExceptionMessage('maxToolOutputBytes must be 0 or at least 9.');
+
+        new SessionOptions(cwd: '/tmp/app', maxToolOutputBytes: 8);
     }
 }

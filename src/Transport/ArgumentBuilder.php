@@ -6,7 +6,6 @@ namespace Develate\MusecodeCli\Transport;
 
 use Develate\MusecodeCli\RunOptions;
 use Develate\MusecodeCli\SessionOptions;
-use Develate\MusecodeCli\Value\ApprovalMode;
 
 /**
  * Builds the `muse exec --json` command for a run.
@@ -38,7 +37,7 @@ final readonly class ArgumentBuilder
         array_push($command, ...$this->sandboxFlags($session));
         array_push($command, ...$this->scopeFlags($session));
         array_push($command, ...$this->limitFlags($session));
-        array_push($command, ...$this->imageFlags($session, $request->run));
+        array_push($command, ...$this->runFlags($session, $request->run));
 
         $command[] = '--';
         $command[] = $request->prompt;
@@ -76,10 +75,10 @@ final readonly class ArgumentBuilder
     {
         $flags = [];
 
-        // The CLI default is `on-request`, so only a deliberate choice is sent.
-        if ($session->approvalMode !== ApprovalMode::OnRequest) {
+        $approval = $session->approvalOverride();
+        if ($approval !== null) {
             $flags[] = '--approval-mode';
-            $flags[] = $session->approvalMode->value;
+            $flags[] = $approval->value;
         }
         if ($session->permissionProfile !== null && $session->permissionProfile !== '') {
             $flags[] = '--permission-profile';
@@ -119,12 +118,16 @@ final readonly class ArgumentBuilder
     {
         $flags = [];
 
-        // The workspace is the policy root for every tool the run may use.
-        // Always naming it keeps a run from inheriting whatever directory the
-        // process happened to start in.
+        // Name the root for Muse's workspace tools explicitly.
         $flags[] = '--workspace';
         $flags[] = $session->workspace ?? $session->cwd;
 
+        if ($session->allowWorkspaceSwitch) {
+            $flags[] = '--allow-workspace-switch';
+        }
+        if ($session->disableRequestUserInput) {
+            $flags[] = '--disable-request-user-input';
+        }
         if ($session->disableWebTools) {
             $flags[] = '--disable-web-tools';
         }
@@ -153,13 +156,20 @@ final readonly class ArgumentBuilder
     }
 
     /** @return list<string> */
-    private function imageFlags(SessionOptions $session, RunOptions $run): array
+    private function runFlags(SessionOptions $session, RunOptions $run): array
     {
         $flags = [];
 
         foreach ([...$session->images, ...$run->images] as $image) {
             $flags[] = '--image';
             $flags[] = $image;
+        }
+        if ($run->outputSchemaPath !== null) {
+            $flags[] = '--output-schema';
+            $flags[] = $run->outputSchemaPath;
+        }
+        if ($run->noSessionLog) {
+            $flags[] = '--no-session-log';
         }
 
         return $flags;

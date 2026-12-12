@@ -11,11 +11,15 @@ use Develate\MusecodeCli\Value\SandboxNetwork;
 /**
  * Everything that describes a session rather than a single run.
  *
- * These values are stable for the lifetime of a session and are re-sent on
- * every start and resume: `muse exec` keeps no flags across processes.
+ * Explicit options are sent on every start and resume. Muse may use saved
+ * settings for omitted options, including the model on resume.
  */
 final readonly class SessionOptions
 {
+    public ApprovalMode $approvalMode;
+
+    private ?ApprovalMode $approvalOverride;
+
     /**
      * @param  string|null  $provider  startup provider (`echo` or `meta`), or null for the CLI default
      * @param  list<string>  $images  absolute image paths attached to every run of this session
@@ -24,7 +28,7 @@ final readonly class SessionOptions
         public string $cwd,
         public ?string $model = null,
         public ?Effort $effort = null,
-        public ApprovalMode $approvalMode = ApprovalMode::OnRequest,
+        ?ApprovalMode $approvalMode = null,
         public ?string $permissionProfile = null,
         public ?string $workspace = null,
         public ?SandboxNetwork $sandboxNetwork = null,
@@ -40,6 +44,8 @@ final readonly class SessionOptions
         public ?string $provider = null,
         public array $images = [],
         public ?string $sessionId = null,
+        public bool $disableRequestUserInput = false,
+        public bool $allowWorkspaceSwitch = false,
     ) {
         if ($cwd === '') {
             throw new \InvalidArgumentException('cwd must not be empty.');
@@ -47,6 +53,12 @@ final readonly class SessionOptions
         if ($maxModelSteps !== null && $maxModelSteps < 1) {
             throw new \InvalidArgumentException('maxModelSteps must be at least 1.');
         }
+        if ($maxToolOutputBytes !== null && $maxToolOutputBytes !== 0 && $maxToolOutputBytes < 9) {
+            throw new \InvalidArgumentException('maxToolOutputBytes must be 0 or at least 9.');
+        }
+
+        $this->approvalMode = $approvalMode ?? ApprovalMode::OnRequest;
+        $this->approvalOverride = $approvalMode;
     }
 
     public function withCwd(string $cwd): self
@@ -57,11 +69,12 @@ final readonly class SessionOptions
     public function withModel(?string $model): self
     {
         return new self(
-            $this->cwd, $model, $this->effort, $this->approvalMode, $this->permissionProfile,
+            $this->cwd, $model, $this->effort, $this->approvalOverride, $this->permissionProfile,
             $this->workspace, $this->sandboxNetwork, $this->disableWrite, $this->disableShell,
             $this->disableApproval, $this->disableSandbox,
             $this->disableWebTools, $this->noForeignPersonalContext, $this->maxModelSteps,
             $this->maxToolOutputBytes, $this->baseUrl, $this->provider, $this->images, $this->sessionId,
+            $this->disableRequestUserInput, $this->allowWorkspaceSwitch,
         );
     }
 
@@ -73,6 +86,11 @@ final readonly class SessionOptions
     public function withApprovalMode(ApprovalMode $approvalMode): self
     {
         return $this->with(approvalMode: $approvalMode);
+    }
+
+    public function approvalOverride(): ?ApprovalMode
+    {
+        return $this->approvalOverride;
     }
 
     public function withSessionId(?string $sessionId): self
@@ -103,12 +121,14 @@ final readonly class SessionOptions
         ?string $provider = null,
         ?array $images = null,
         ?string $sessionId = null,
+        ?bool $disableRequestUserInput = null,
+        ?bool $allowWorkspaceSwitch = null,
     ): self {
         return new self(
             cwd: $cwd ?? $this->cwd,
             model: $model ?? $this->model,
             effort: $effort ?? $this->effort,
-            approvalMode: $approvalMode ?? $this->approvalMode,
+            approvalMode: $approvalMode ?? $this->approvalOverride,
             permissionProfile: $permissionProfile ?? $this->permissionProfile,
             workspace: $workspace ?? $this->workspace,
             sandboxNetwork: $sandboxNetwork ?? $this->sandboxNetwork,
@@ -124,6 +144,8 @@ final readonly class SessionOptions
             provider: $provider ?? $this->provider,
             images: $images ?? $this->images,
             sessionId: $sessionId ?? $this->sessionId,
+            disableRequestUserInput: $disableRequestUserInput ?? $this->disableRequestUserInput,
+            allowWorkspaceSwitch: $allowWorkspaceSwitch ?? $this->allowWorkspaceSwitch,
         );
     }
 }

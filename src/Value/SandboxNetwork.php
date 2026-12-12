@@ -11,5 +11,6 @@ enum SandboxNetwork: string
 {
     case Restricted = 'restricted';
     case Enabled = 'enabled';
+    case Unrestricted = 'unrestricted';
     case ProxyOnly = 'proxy-only';
 }

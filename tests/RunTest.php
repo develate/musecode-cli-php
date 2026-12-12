@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Develate\MusecodeCli\Tests;
 
+use Develate\MusecodeCli\Event\MspEvent;
 use Develate\MusecodeCli\Exception\ProcessCancelled;
 use Develate\MusecodeCli\Exception\ProcessFailed;
 use Develate\MusecodeCli\Muse;
@@ -16,6 +17,7 @@ use Develate\MusecodeCli\Transport\RunRequest;
 use Develate\MusecodeCli\Transport\Transport;
 use Develate\MusecodeCli\Value\ResultStatus;
 use Develate\MusecodeCli\Value\Terminal;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class RunTest extends TestCase
@@ -114,11 +116,13 @@ final class RunTest extends TestCase
     public function testRunOptionsTimeoutReachesTheRequest(): void
     {
         $transport = new ScriptedTransport(Fixtures::echoSession());
-        $session = (new Muse('muse', $transport))->session(new SessionOptions(cwd: sys_get_temp_dir()));
+        $session = (new Muse('muse', $transport, timeout: 12.0))->session(new SessionOptions(cwd: sys_get_temp_dir()));
 
-        $session->query('hi', new RunOptions(timeout: 12.0));
+        $session->query('hi', new RunOptions(outputSchemaPath: '/tmp/schema.json', noSessionLog: true));
 
         $this->assertSame(12.0, $transport->requests[0]->timeout());
+        $this->assertSame('/tmp/schema.json', $transport->requests[0]->run->outputSchemaPath);
+        $this->assertTrue($transport->requests[0]->run->noSessionLog);
     }
 
     public function testEmptyPromptIsRejected(): void
@@ -151,21 +155,82 @@ final class RunTest extends TestCase
         ])."\n");
 
         try {
+            foreach ([
+                null,
+                Fixtures::usage('run-other'),
+                Fixtures::usage('run-one', 'session-other'),
+                Fixtures::usage('run-one', overrides: ['children_included' => true]),
+                Fixtures::usage('run-one', overrides: ['models' => [['input_tokens' => 999]]]),
+                Fixtures::usage('run-one', overrides: ['models' => []]),
+                Fixtures::usage('run-one', overrides: ['run_stream' => ['kind' => 'run', 'id' => 'run-other']]),
+            ] as $ignored) {
+                $transport = new ScriptedTransport([
+                    Fixtures::terminal('completed', 'done', null, 'run-one', 'session-one'),
+                    ...($ignored === null ? [] : [$ignored]),
+                ]);
+                $result = (new Muse('muse', $transport, ['XDG_DATA_HOME' => $dataHome]))
+                    ->session(new SessionOptions(cwd: sys_get_temp_dir()))
+                    ->query('hi');
+
+                $this->assertSame('run-one', $result->runId);
+                $this->assertSame('muse-spark-1.3', $result->model);
+                $this->assertSame(40, $result->usage->inputTokens);
+                $this->assertSame(60, $result->usage->cachedTokens);
+                $this->assertSame(10, $result->usage->outputTokens);
+            }
+
+            $firstSummary = Fixtures::usage('run-one');
+            $firstRow = json_decode($firstSummary, true)['payload']['models'][0];
             $transport = new ScriptedTransport([
+                $firstSummary,
+                Fixtures::usage('run-one', overrides: ['models' => [
+                    $firstRow,
+                    ['model' => 'muse-spark-1.2', 'input_tokens' => 120, 'cached_tokens' => 20, 'output_tokens' => 5, 'reasoning_tokens' => 0, 'calls' => 1],
+                ]]),
                 Fixtures::terminal('completed', 'done', null, 'run-one', 'session-one'),
             ]);
             $result = (new Muse('muse', $transport, ['XDG_DATA_HOME' => $dataHome]))
                 ->session(new SessionOptions(cwd: sys_get_temp_dir()))
                 ->query('hi');
 
-            $this->assertSame('run-one', $result->runId);
-            $this->assertSame('muse-spark-1.3', $result->model);
-            $this->assertSame(40, $result->usage->inputTokens);
-            $this->assertSame(60, $result->usage->cachedTokens);
-            $this->assertSame(10, $result->usage->outputTokens);
+            $this->assertSame('muse-spark-1.2', $result->model);
+            $this->assertSame(140, $result->usage->inputTokens);
+            $this->assertSame(80, $result->usage->cachedTokens);
+            $this->assertSame(20, $result->usage->outputTokens);
         } finally {
             $this->remove($dataHome);
         }
+    }
+
+    #[DataProvider('terminalOutcomes')]
+    public function testMatchingStreamUsageWorksWithoutLogs(string $terminal, ResultStatus $status): void
+    {
+        $transport = new ScriptedTransport([
+            Fixtures::usage('run-one'),
+            Fixtures::terminal($terminal, 'done', null, 'run-one'),
+            Fixtures::usage('previous-run'),
+        ], exitCode: $terminal === 'completed' ? 0 : 1);
+        $result = (new Muse('muse', $transport, ['XDG_DATA_HOME' => sys_get_temp_dir().'/muse-missing-'.bin2hex(random_bytes(8))]))
+            ->resume('session-one', new SessionOptions(cwd: sys_get_temp_dir()))
+            ->query('continue');
+
+        $this->assertSame($status, $result->status);
+        $this->assertSame('session-one', $result->sessionId);
+        $this->assertSame('run-one', $result->runId);
+        $this->assertSame('muse-spark-1.3', $result->model);
+        $this->assertSame(40, $result->usage->inputTokens);
+        $this->assertSame(60, $result->usage->cachedTokens);
+        $this->assertSame(15, $result->usage->outputTokens);
+        $this->assertSame(5, $result->usage->reasoningTokens);
+        $this->assertInstanceOf(MspEvent::class, $result->events[0]);
+        $this->assertSame('exec.usage', $result->events[0]->raw()['stream']['kind']);
+    }
+
+    public static function terminalOutcomes(): iterable
+    {
+        yield ['completed', ResultStatus::Success];
+        yield ['failed', ResultStatus::Failed];
+        yield ['cancelled', ResultStatus::Cancelled];
     }
 
     public function testMissingSessionLogKeepsTheStreamAnswer(): void

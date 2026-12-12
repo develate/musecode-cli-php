@@ -7,10 +7,8 @@ namespace Develate\MusecodeCli\Value;
 /**
  * Token counters for a run, with uncached input beside the cache counters.
  *
- * Meta reports `input_tokens` as the total processed input with cached reads
- * (and any cache writes) inside it, following the Anthropic convention; this
- * value keeps the uncached remainder instead, so callers sum the parts without
- * ever double counting the cache.
+ * In Muse's Meta records, `input_tokens` includes cached input. This value
+ * keeps uncached input beside separate cache counters so callers can sum them.
  *
  * The echo provider reports none, so every counter defaults to zero rather
  * than null: "no usage reported" and "zero tokens used" are the same answer.

@@ -9,8 +9,8 @@ use Develate\MusecodeCli\Value\Usage;
 /**
  * Reads per-run token usage from the CLI's durable session logs.
  *
- * `muse exec --json` never reports token counts on its stream; the session log
- * does, as one `model_completed` record per model completion. Each record
+ * The session log provides fallback usage as one `model_completed` record
+ * per model completion. Each record
  * carries the raw provider counters and the model that ran, and belongs to its
  * run through `payload.run_id`, which is the same id the stream reports as the
  * terminal record's `command_id`/`run_stream.id`.
