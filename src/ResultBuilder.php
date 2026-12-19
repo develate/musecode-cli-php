@@ -12,6 +12,7 @@ use Develate\MusecodeCli\SessionLog\SessionLogReader;
 use Develate\MusecodeCli\Value\ResultStatus;
 use Develate\MusecodeCli\Value\RunMetadata;
 use Develate\MusecodeCli\Value\Usage;
+use Develate\MusecodeCli\Value\UsageSource;
 
 final class ResultBuilder
 {
@@ -55,11 +56,15 @@ final class ResultBuilder
         return $this->terminal !== null;
     }
 
-    public function build(RunMetadata $metadata, int $exitCode, ?SessionLogReader $usageReader = null): Result
-    {
+    public function build(
+        RunMetadata $metadata,
+        int $exitCode,
+        ?SessionLogReader $usageReader = null,
+        string $stderr = '',
+    ): Result {
         $terminal = $this->terminal;
         $sessionId = $terminal?->sessionId ?: $this->sessionId;
-        [$usage, $model] = $this->streamUsage($sessionId) ?? $this->fallbackUsage($sessionId, $usageReader);
+        [$usage, $model, $usageSource] = $this->streamUsage($sessionId) ?? $this->fallbackUsage($sessionId, $usageReader);
 
         return new Result(
             sessionId: $sessionId,
@@ -74,10 +79,12 @@ final class ResultBuilder
             raw: $terminal?->raw() ?? [],
             runId: $this->runId,
             model: $model,
+            usageSource: $usageSource,
+            stderr: $stderr,
         );
     }
 
-    /** @return array{Usage, ?string}|null */
+    /** @return array{Usage, ?string, UsageSource}|null */
     private function streamUsage(string $sessionId): ?array
     {
         if ($sessionId === '' || $this->runId === null) {
@@ -102,7 +109,9 @@ final class ResultBuilder
                 continue;
             }
 
-            return $this->summarizeModels($payload['models'] ?? null);
+            $summary = $this->summarizeModels($payload['models'] ?? null);
+
+            return $summary === null ? null : [...$summary, UsageSource::Stream];
         }
 
         return null;
@@ -142,7 +151,7 @@ final class ResultBuilder
         return [$usage, $model];
     }
 
-    /** @return array{Usage, ?string} */
+    /** @return array{Usage, ?string, UsageSource} */
     private function fallbackUsage(string $sessionId, ?SessionLogReader $usageReader): array
     {
         $logged = null;
@@ -154,11 +163,13 @@ final class ResultBuilder
             }
         }
 
-        $usage = $logged !== null && !$logged->usage->isEmpty()
-            ? $logged->usage
-            : ($this->terminal?->usage ?? new Usage);
+        if ($logged !== null && !$logged->usage->isEmpty()) {
+            return [$logged->usage, $logged->model, UsageSource::SessionLog];
+        }
 
-        return [$usage, $logged?->model];
+        $usage = $this->terminal?->usage ?? new Usage;
+
+        return [$usage, $logged?->model, $usage->isEmpty() ? UsageSource::None : UsageSource::Terminal];
     }
 
     private function finalText(): string

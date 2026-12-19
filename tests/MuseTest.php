@@ -6,6 +6,7 @@ namespace Develate\MusecodeCli\Tests;
 
 use Develate\MusecodeCli\Exception\InvalidOptions;
 use Develate\MusecodeCli\Exception\MuseException;
+use Develate\MusecodeCli\Exception\ProcessFailed;
 use Develate\MusecodeCli\Muse;
 use Develate\MusecodeCli\Quota\Quota;
 use Develate\MusecodeCli\SessionOptions;
@@ -163,6 +164,39 @@ final class MuseTest extends TestCase
         $this->expectExceptionMessage('did not report a subscription allowance');
 
         (new Muse($binary))->quota();
+    }
+
+    public function testModelIdsListsTheProviderCatalogWithoutATerminal(): void
+    {
+        // Output shape observed from Muse Code 1.4.28: one ID per line on
+        // stdout, diagnostics on stderr.
+        $binary = self::stub(<<<'PHP'
+            fwrite(STDERR, "muse: local session messaging disabled: session logging is required\n");
+            if (array_slice($argv, 1) === ['exec', '--list-models', '--provider', 'meta']
+                && getenv('MUSE_LOGIN') === '0' && getenv('MUSE_NO_AUTO_UPDATE') === '1') {
+                echo "muse-wonder-1.0\nmuse-spark-1.3\n\nmuse-spark-1.3\n";
+            } else {
+                exit(2);
+            }
+            PHP);
+
+        $this->assertSame(['muse-wonder-1.0', 'muse-spark-1.3'], (new Muse($binary))->modelIds('meta'));
+    }
+
+    public function testModelIdsReportsAProviderWithoutACatalog(): void
+    {
+        $binary = self::stub(<<<'PHP'
+            fwrite(STDERR, "provider echo has no model catalog\n");
+            exit(1);
+            PHP);
+
+        try {
+            (new Muse($binary))->modelIds('echo');
+            $this->fail('Expected a ProcessFailed exception.');
+        } catch (ProcessFailed $exception) {
+            $this->assertSame(1, $exception->exitCode);
+            $this->assertStringContainsString('no model catalog', $exception->stderr);
+        }
     }
 
     private static function quotaStub(string $response): string

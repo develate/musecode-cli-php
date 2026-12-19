@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-18
+
+- Add `Result::$usageSource` naming where token usage came from (stream summary, session log, terminal counters or none), and `Result::$stderr` with the CLI's diagnostics for completed runs. Muse Code 1.4.24 and later omit `run.usage` when they cannot count the whole run and explain why on stderr.
+- Add `Muse::modelIds()`, which lists provider model IDs with `muse exec --list-models` (Muse Code 1.4.24 and later) without a terminal.
+- Document version caveats: `run.usage` before 1.4.24 can undercount runs that compacted, exec output before 1.4.23 could lose a later run's result, and usage describes the final run of an exec process. Also document the default reasoning effort, `MUSE_SHELL_DROP_META_API_KEY` for API-key clients, and the custom session-log folder limitation.
+
 ## 2026-12-12
 
 - Return an unavailable `Quota` instead of throwing when `muse usage --json` reports no allowance (`no_allowance`) or no usage data from the server (`server_sent_no_usage`). The reason and hint are on `unavailableReason` and `unavailableHint`.

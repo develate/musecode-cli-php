@@ -11,7 +11,8 @@ It uses one `muse exec --json` process per turn. Follow-up turns resume the sess
 ## Requirements
 
 - PHP 8.2 or newer
-- Muse Code installed and authenticated
+- Muse Code installed and authenticated; 1.4.24 or newer is recommended
+  (see [Token usage](#token-usage) and [Run results](#run-results))
 - `muse` available on `PATH`, or an absolute binary path
 
 ```bash
@@ -68,12 +69,43 @@ keeps the original event in `$result->events`. The result totals the model rows
 and names the model with the greatest reported input. If the summary is
 unavailable, the SDK falls back to the run's retained `model_completed`
 records and then to terminal counters. Missing counters default to zero.
+`$result->usageSource` says which source was used (`Stream`, `SessionLog`,
+`Terminal` or `None`).
+
+Before Muse Code 1.4.24, `run.usage` counted only the model calls after a
+context compaction inside the run, so stream usage from those versions can be
+too low for runs that compacted. From 1.4.24 on, Muse leaves the summary out
+when it cannot count the whole run and prints a notice on stderr, which is
+available as `$result->stderr`. A fallback source can then describe less than
+the full run.
+
+The session-log fallback reads `<data-home>/muse/sessions`. A run whose
+session logs are kept in a custom folder (Muse Code 1.4.28 and later) falls
+back to terminal counters.
 
 Input usage excludes cache tokens, which have their own counters. The total
-describes the turn. Account allowance and separately billed background work
-have their own reporting.
+describes the turn. When one exec process runs more than once, for example
+after background work wakes the agent, the result describes the final run.
+Account allowance and separately billed background work have their own
+reporting.
+
+## Run results
+
+`$result->status` combines the terminal record with the process exit code.
+`$result->stderr` holds the CLI's diagnostics for the run, which can include
+notices worth logging. Use Muse Code 1.4.23 or newer when runs can continue
+in the background: older versions could cut the JSONL output short at exit
+and lose a later run's terminal record, so the SDK could report an earlier
+run's result.
+
+Newer releases wait out brief model outages inside the turn, and Muse Code
+1.5.0 wakes the agent for a stalled background command within 5 minutes. Set
+run timeouts with that in mind.
 
 ## Headless options
+
+Omitted `effort` leaves reasoning effort to Muse, which defaults to `high`
+(or Meta's top served tier).
 
 On Muse Code 1.4.9 and later, set `disableRequestUserInput: true` to withhold
 the built-in question tool. The SDK process has no interactive channel for
@@ -119,6 +151,27 @@ $muse->authFilePath();    // auth.json path under this client's configuration ho
 This hint can miss credentials outside the file and can report stale
 credentials. Set `HOME` or `XDG_CONFIG_HOME` to choose the file-based
 configuration directory. For CI, pass `META_API_KEY` in the client environment.
+On Muse Code 1.4.21 and later, also pass `MUSE_SHELL_DROP_META_API_KEY=1` to
+keep the key out of commands the agent runs, unless those commands need it:
+
+```php
+$muse = new Muse(env: [
+    'META_API_KEY' => getenv('META_API_KEY'),
+    'MUSE_SHELL_DROP_META_API_KEY' => '1',
+]);
+```
+
+## Models
+
+```php
+$muse->modelIds(); // ['muse-spark-1.3', ...] from `muse exec --list-models`
+$muse->models();   // names with descriptions from the interactive picker
+```
+
+`modelIds()` needs Muse Code 1.4.24 or later and no terminal. It throws
+`ProcessFailed` on older CLIs and for providers without a model catalog.
+`models()` drives the interactive `/model` picker and requires
+`/usr/bin/expect`.
 
 ## Subscription quota
 

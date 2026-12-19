@@ -6,6 +6,8 @@ namespace Develate\MusecodeCli;
 
 use Develate\MusecodeCli\Exception\InvalidOptions;
 use Develate\MusecodeCli\Exception\MuseNotFound;
+use Develate\MusecodeCli\Exception\ProcessFailed;
+use Develate\MusecodeCli\Exception\ProcessTimedOut;
 use Develate\MusecodeCli\Mcp\Mcp;
 use Develate\MusecodeCli\Models\ModelInfo;
 use Develate\MusecodeCli\Models\PtyModelReader;
@@ -17,6 +19,7 @@ use Develate\MusecodeCli\SessionLog\SessionLogReader;
 use Develate\MusecodeCli\Transport\ExecTransport;
 use Develate\MusecodeCli\Transport\RunMode;
 use Develate\MusecodeCli\Transport\Transport;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Exception\RuntimeException as SymfonyRuntimeException;
 use Symfony\Component\Process\Process;
 
@@ -149,6 +152,56 @@ final class Muse
     public function models(): array
     {
         return (new PtyModelReader)->read($this->binary, $this->env, $this->timeout ?? 30.0);
+    }
+
+    /**
+     * Model IDs the provider offers, from `muse exec --list-models`.
+     *
+     * Needs Muse Code 1.4.24 or later and no terminal. It returns IDs only;
+     * `models()` reads names with descriptions from the interactive picker.
+     * A CLI without the flag, or a provider without a model catalog, fails
+     * with `ProcessFailed`.
+     *
+     * @param  string|null  $provider  startup provider, or null for the CLI default
+     * @return list<string>
+     */
+    public function modelIds(?string $provider = null): array
+    {
+        MuseExecutable::assertAvailable($this->binary);
+
+        $command = [$this->binary, 'exec', '--list-models'];
+        if ($provider !== null && $provider !== '') {
+            $command[] = '--provider';
+            $command[] = $provider;
+        }
+
+        $process = new Process(
+            $command,
+            null,
+            array_replace($this->env, ['MUSE_NO_AUTO_UPDATE' => '1', 'MUSE_LOGIN' => '0']),
+            null,
+            $this->timeout ?? 30.0,
+        );
+
+        try {
+            $exitCode = $process->run();
+        } catch (ProcessTimedOutException $exception) {
+            throw new ProcessTimedOut('Muse Code model list timed out.', 0, $exception);
+        }
+
+        if ($exitCode !== 0) {
+            throw new ProcessFailed($exitCode, $process->getErrorOutput());
+        }
+
+        $ids = [];
+        foreach (preg_split('/\R/', $process->getOutput()) ?: [] as $line) {
+            $id = trim($line);
+            if ($id !== '' && ! in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 
     /** MCP configuration shared by runs using this client's configuration home. */

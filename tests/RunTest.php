@@ -17,6 +17,7 @@ use Develate\MusecodeCli\Transport\RunRequest;
 use Develate\MusecodeCli\Transport\Transport;
 use Develate\MusecodeCli\Value\ResultStatus;
 use Develate\MusecodeCli\Value\Terminal;
+use Develate\MusecodeCli\Value\UsageSource;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -173,6 +174,7 @@ final class RunTest extends TestCase
                     ->query('hi');
 
                 $this->assertSame('run-one', $result->runId);
+                $this->assertSame(UsageSource::SessionLog, $result->usageSource);
                 $this->assertSame('muse-spark-1.3', $result->model);
                 $this->assertSame(40, $result->usage->inputTokens);
                 $this->assertSame(60, $result->usage->cachedTokens);
@@ -193,6 +195,7 @@ final class RunTest extends TestCase
                 ->session(new SessionOptions(cwd: sys_get_temp_dir()))
                 ->query('hi');
 
+            $this->assertSame(UsageSource::Stream, $result->usageSource);
             $this->assertSame('muse-spark-1.2', $result->model);
             $this->assertSame(140, $result->usage->inputTokens);
             $this->assertSame(80, $result->usage->cachedTokens);
@@ -217,6 +220,7 @@ final class RunTest extends TestCase
         $this->assertSame($status, $result->status);
         $this->assertSame('session-one', $result->sessionId);
         $this->assertSame('run-one', $result->runId);
+        $this->assertSame(UsageSource::Stream, $result->usageSource);
         $this->assertSame('muse-spark-1.3', $result->model);
         $this->assertSame(40, $result->usage->inputTokens);
         $this->assertSame(60, $result->usage->cachedTokens);
@@ -245,6 +249,28 @@ final class RunTest extends TestCase
         $this->assertSame('run-one', $result->runId);
         $this->assertNull($result->model);
         $this->assertTrue($result->usage->isEmpty());
+        $this->assertSame(UsageSource::None, $result->usageSource);
+    }
+
+    public function testOmittedStreamSummaryFallsBackToTerminalCountersAndKeepsStderr(): void
+    {
+        // Muse Code 1.4.24+ omits `run.usage` when it cannot count the whole
+        // run and explains why on stderr.
+        $terminal = json_decode(Fixtures::terminal('completed', 'done', null, 'run-one', 'session-one'), true);
+        $terminal['payload']['usage'] = ['input_tokens' => 30, 'cached_tokens' => 10, 'output_tokens' => 4];
+        $notice = "muse: placeholder usage notice (real wording not captured)\n";
+        $transport = new ScriptedTransport([(string) json_encode($terminal)], stderr: $notice);
+
+        $result = (new Muse('muse', $transport, ['XDG_DATA_HOME' => sys_get_temp_dir().DIRECTORY_SEPARATOR.'muse-missing-'.bin2hex(random_bytes(8))]))
+            ->session(new SessionOptions(cwd: sys_get_temp_dir()))
+            ->query('hi');
+
+        $this->assertTrue($result->isSuccess());
+        $this->assertSame(UsageSource::Terminal, $result->usageSource);
+        $this->assertSame(20, $result->usage->inputTokens);
+        $this->assertSame(10, $result->usage->cachedTokens);
+        $this->assertSame(4, $result->usage->outputTokens);
+        $this->assertSame($notice, $result->stderr);
     }
 
     private function remove(string $path): void

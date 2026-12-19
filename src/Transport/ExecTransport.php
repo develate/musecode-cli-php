@@ -12,8 +12,9 @@ use Develate\MusecodeCli\Process\ProcessResult;
  * One `muse exec --json` process per run.
  *
  * Human chatter (`muse: ...` warnings) travels on stderr, so the JSONL on
- * stdout parses cleanly; stderr is only surfaced when the run dies without a
- * terminal record.
+ * stdout parses cleanly. Stderr is returned with the process result: it
+ * becomes `Result::$stderr`, or the `ProcessFailed` message when the run dies
+ * without a terminal record.
  */
 final readonly class ExecTransport implements Transport
 {

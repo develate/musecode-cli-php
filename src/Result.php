@@ -11,12 +11,15 @@ use Develate\MusecodeCli\Value\ResultStatus;
 use Develate\MusecodeCli\Value\RunMetadata;
 use Develate\MusecodeCli\Value\Terminal;
 use Develate\MusecodeCli\Value\Usage;
+use Develate\MusecodeCli\Value\UsageSource;
 
 final readonly class Result
 {
     /**
      * @param  list<Event>  $events
      * @param  array<string, mixed>  $raw
+     * @param  UsageSource  $usageSource  where `$usage` and `$model` came from
+     * @param  string  $stderr  the CLI's diagnostic output for this run, such as notices about incomplete usage
      */
     public function __construct(
         public string $sessionId,
@@ -31,6 +34,8 @@ final readonly class Result
         private array $raw,
         public ?string $runId = null,
         public ?string $model = null,
+        public UsageSource $usageSource = UsageSource::None,
+        public string $stderr = '',
     ) {}
 
     public function isSuccess(): bool
