@@ -87,6 +87,28 @@ final class MuseTest extends TestCase
         }
     }
 
+    public function testIsAuthenticatedRecognisesACloudProviderTokenCommand(): void
+    {
+        $home = sys_get_temp_dir().'/musecode-cloud-'.uniqid();
+        mkdir($home.'/muse', 0777, true);
+        $settings = $home.'/muse/settings.json';
+        $muse = new Muse('muse', env: ['XDG_CONFIG_HOME' => $home, 'META_API_KEY' => false]);
+
+        try {
+            foreach (['{broken', '{"schema_version":1}', '{"endpoint_transport":{"auth":"command","bearer_command":[]}}'] as $json) {
+                file_put_contents($settings, $json);
+                $this->assertFalse($muse->isAuthenticated(), $json);
+            }
+
+            file_put_contents($settings, '{"schema_version":1,"endpoint_transport":{"auth":"command","bearer_command":["gcloud","auth","print-access-token"]}}');
+            $this->assertTrue($muse->isAuthenticated());
+        } finally {
+            @unlink($settings);
+            @rmdir($home.'/muse');
+            @rmdir($home);
+        }
+    }
+
     public function testSessionBecomesResumableAfterTheFirstRun(): void
     {
         $transport = new FakeTransport;

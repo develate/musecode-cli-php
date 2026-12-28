@@ -61,6 +61,10 @@ The ID selects the saved conversation. Resume in its original workspace or set
 CLIs that support the flag. Use the same CLI version across workers that
 resume each other's sessions. Newer saved state can require a newer reader.
 
+Saved sessions can disappear: with `session_retention_days` in Muse's
+settings, sessions that were not opened for that many days are deleted. Be
+prepared for a stored ID that no longer resumes.
+
 ## Token usage
 
 Muse Code 1.4.11 and later can report per-model usage in `run.usage`. The SDK
@@ -98,9 +102,19 @@ in the background: older versions could cut the JSONL output short at exit
 and lose a later run's terminal record, so the SDK could report an earlier
 run's result.
 
-Newer releases wait out brief model outages inside the turn, and Muse Code
-1.5.0 wakes the agent for a stalled background command within 5 minutes. Set
-run timeouts with that in mind.
+Always set a timeout for unattended runs; by default there is none. From
+1.5.5 on, Muse keeps retrying a rate-limited model call instead of ending the
+turn, and a background workflow keeps its turn open. Newer releases also wait
+out brief model outages, and 1.5.0 wakes the agent for a stalled background
+command within 5 minutes. Leave room for that:
+
+```php
+$muse = new Muse(timeout: 1800.0);                        // every run, in seconds
+$session->query($prompt, new RunOptions(timeout: 600.0)); // one run
+```
+
+A run that exceeds it throws `ProcessTimedOut`. Its `stderr` property holds
+what the CLI had reported until then.
 
 ## Headless options
 
@@ -111,7 +125,15 @@ On Muse Code 1.4.9 and later, set `disableRequestUserInput: true` to withhold
 the built-in question tool. The SDK process has no interactive channel for
 answering questions or approval prompts. Omitted `approvalMode` leaves
 approval policy to Muse. Pass `ApprovalMode::OnRequest` explicitly to send
-`--approval-mode on-request`.
+`--approval-mode on-request`. `approvalJudge` turns Muse's automatic reviewer
+on or off for the session.
+
+Muse Code 1.5.5 asks for approval in more cases, including deploys, merges,
+forced git operations and writes to protected files such as `.mcp.json`. Test
+unattended jobs that do any of these before upgrading.
+
+`trustWorkspace: true` loads the workspace's own skills, rules and hooks.
+Project hooks run outside the sandbox, so set it only for code you trust.
 
 `SandboxNetwork::Unrestricted` uses the current CLI spelling for full egress.
 `SandboxNetwork::Enabled` sends the legacy alias. Disabling the sandbox
@@ -137,6 +159,21 @@ JSONL. Set `RunOptions::noSessionLog` for a turn that should skip writing its
 session log. Usage can still come from the stream. A new turn with no saved
 log may leave no session to resume.
 
+## Contributor mode
+
+Muse Code subscriptions default to Contributor mode, which lets Meta use your
+content to train models. Headless runs follow the saved setting. Without a
+settings file it is off, but with a file that doesn't contain the setting it
+can be on. State the choice explicitly when it matters:
+
+```php
+$options = new SessionOptions(cwd: '/var/www/app', contributorMode: false);
+```
+
+Null leaves the choice to Muse. To cover every run of a client, pass
+`MUSE_CONTRIBUTOR_MODE=0` in its environment. The session option wins over
+the variable.
+
 ## Authentication
 
 Muse checks the environment API key before stored credentials and browser
@@ -144,7 +181,7 @@ session state. On macOS, stored credentials can involve the Keychain. The SDK
 provides a local presence check:
 
 ```php
-$muse->isAuthenticated(); // a nonempty META_API_KEY or an auth.json file
+$muse->isAuthenticated(); // META_API_KEY, an auth.json file or a cloud token command
 $muse->authFilePath();    // auth.json path under this client's configuration home
 ```
 
@@ -160,6 +197,18 @@ $muse = new Muse(env: [
     'MUSE_SHELL_DROP_META_API_KEY' => '1',
 ]);
 ```
+
+If Meta requires a safety identifier for your API key's team, every request
+fails with HTTP 400 until `MUSE_SAFETY_IDENTIFIER` is set (Muse Code 1.4.15
+and later). Pass it in the client environment. Use a stable pseudonymous value
+of at most 64 characters, such as a hash of an internal user ID, and one
+client per end user.
+
+For Muse models served from Google Cloud or Azure, give the client its own
+`XDG_CONFIG_HOME` and `XDG_DATA_HOME` as described in Meta's
+[cloud provider guide](https://dev.meta.ai/docs/muse-code/cloud-providers), and
+leave `baseUrl` unset. `isAuthenticated()` recognises the token command in that
+settings file but doesn't run it.
 
 ## Models
 
@@ -201,6 +250,7 @@ $mcp->add('local-tools', [
     'command' => 'node',
     'args' => ['/opt/tools/server.js'],
     'env' => ['SERVICE_KEY' => 'your-key'],
+    'mode' => 'optional',
 ]);
 $mcp->add('remote-tools', [
     'transport' => 'streamable_http',
@@ -216,6 +266,9 @@ $mcp->remove('remote-tools');
 $mcp->settingsFilePath();
 ```
 
+Muse treats a server without a `mode` as `required`: if it fails to start, the
+whole run aborts. Use `optional` for servers a run can do without.
+
 Adding an existing name replaces its server definition. Removing a missing name
 is harmless; enabling or disabling one throws `InvalidOptions`. Native server
 fields are passed through, with basic validation for transports and common
@@ -224,8 +277,9 @@ Workspace trust and MCP authentication can affect whether an entry is
 available to a turn. The configuration editor works only with its user
 settings file.
 
-Writes preserve unrelated settings, create new files with `schema_version: 1`,
-and use an atomic replacement with owner-only permissions. Malformed settings
-are rejected without overwriting them. SDK writers coordinate through a lock
-file; external editors must avoid concurrent writes. For isolated server sets,
-use a separate configuration home and authenticate that Muse client there.
+Writes preserve unrelated settings, create new files with `schema_version: 1`
+and [Contributor mode](#contributor-mode) off, and use an atomic replacement
+with owner-only permissions. Malformed settings are rejected without
+overwriting them. SDK writers coordinate through a lock file; external editors
+must avoid concurrent writes. For isolated server sets, use a separate
+configuration home and authenticate that Muse client there.

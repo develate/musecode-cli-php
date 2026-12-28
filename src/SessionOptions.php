@@ -23,6 +23,11 @@ final readonly class SessionOptions
     /**
      * @param  string|null  $provider  startup provider (`echo` or `meta`), or null for the CLI default
      * @param  list<string>  $images  absolute image paths attached to every run of this session
+     * @param  bool|null  $contributorMode  whether Meta may use this session's content for training, or null for
+     *                                      the CLI's saved setting
+     * @param  bool|null  $approvalJudge  whether the CLI's automatic reviewer decides approvals, or null for the
+     *                                    CLI default
+     * @param  bool  $trustWorkspace  load the workspace's own skills, rules and hooks; hooks run outside the sandbox
      */
     public function __construct(
         public string $cwd,
@@ -46,6 +51,9 @@ final readonly class SessionOptions
         public ?string $sessionId = null,
         public bool $disableRequestUserInput = false,
         public bool $allowWorkspaceSwitch = false,
+        public ?bool $contributorMode = null,
+        public ?bool $approvalJudge = null,
+        public bool $trustWorkspace = false,
     ) {
         if ($cwd === '') {
             throw new \InvalidArgumentException('cwd must not be empty.');
@@ -74,7 +82,8 @@ final readonly class SessionOptions
             $this->disableApproval, $this->disableSandbox,
             $this->disableWebTools, $this->noForeignPersonalContext, $this->maxModelSteps,
             $this->maxToolOutputBytes, $this->baseUrl, $this->provider, $this->images, $this->sessionId,
-            $this->disableRequestUserInput, $this->allowWorkspaceSwitch,
+            $this->disableRequestUserInput, $this->allowWorkspaceSwitch, $this->contributorMode,
+            $this->approvalJudge, $this->trustWorkspace,
         );
     }
 
@@ -123,6 +132,9 @@ final readonly class SessionOptions
         ?string $sessionId = null,
         ?bool $disableRequestUserInput = null,
         ?bool $allowWorkspaceSwitch = null,
+        ?bool $contributorMode = null,
+        ?bool $approvalJudge = null,
+        ?bool $trustWorkspace = null,
     ): self {
         return new self(
             cwd: $cwd ?? $this->cwd,
@@ -146,6 +158,9 @@ final readonly class SessionOptions
             sessionId: $sessionId ?? $this->sessionId,
             disableRequestUserInput: $disableRequestUserInput ?? $this->disableRequestUserInput,
             allowWorkspaceSwitch: $allowWorkspaceSwitch ?? $this->allowWorkspaceSwitch,
+            contributorMode: $contributorMode ?? $this->contributorMode,
+            approvalJudge: $approvalJudge ?? $this->approvalJudge,
+            trustWorkspace: $trustWorkspace ?? $this->trustWorkspace,
         );
     }
 }

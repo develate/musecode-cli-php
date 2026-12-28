@@ -74,6 +74,9 @@ final readonly class Mcp
     public function remove(string $name): void
     {
         self::validateName($name);
+        if (! file_exists($this->path)) {
+            return;
+        }
         $this->update(static function (\stdClass $servers) use ($name): void {
             unset($servers->{$name});
         });
@@ -154,7 +157,14 @@ final readonly class Mcp
             if (! flock($lock, LOCK_EX)) {
                 throw new MuseException('Cannot lock Muse settings: '.$this->path);
             }
+            $created = ! file_exists($this->path);
             $settings = $this->read();
+            if ($created) {
+                // Headless runs have Contributor mode off without a settings
+                // file, but can have it on when a file leaves it unset.
+                // Creating the file must not opt anyone's content in.
+                $settings->contributor_mode_enabled = false;
+            }
             $settings->mcp_servers ??= new \stdClass;
             $change($settings->mcp_servers);
             $json = json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";

@@ -15,8 +15,11 @@ use Develate\MusecodeCli\SessionOptions;
  */
 final readonly class ArgumentBuilder
 {
-    /** @return list<string> */
-    public function build(string $binary, RunRequest $request): array
+    /**
+     * @param  string|null  $promptFile  a file holding the prompt, for one too long to be an argument
+     * @return list<string>
+     */
+    public function build(string $binary, RunRequest $request, ?string $promptFile = null): array
     {
         $session = $request->session;
         $command = [$binary, 'exec', '--json'];
@@ -38,6 +41,13 @@ final readonly class ArgumentBuilder
         array_push($command, ...$this->scopeFlags($session));
         array_push($command, ...$this->limitFlags($session));
         array_push($command, ...$this->runFlags($session, $request->run));
+
+        if ($promptFile !== null) {
+            $command[] = '--prompt-file';
+            $command[] = $promptFile;
+
+            return $command;
+        }
 
         $command[] = '--';
         $command[] = $request->prompt;
@@ -66,6 +76,10 @@ final readonly class ArgumentBuilder
             $flags[] = '--base-url';
             $flags[] = $session->baseUrl;
         }
+        if ($session->contributorMode !== null) {
+            $flags[] = '--contributor-mode';
+            $flags[] = $session->contributorMode ? 'on' : 'off';
+        }
 
         return $flags;
     }
@@ -79,6 +93,10 @@ final readonly class ArgumentBuilder
         if ($approval !== null) {
             $flags[] = '--approval-mode';
             $flags[] = $approval->value;
+        }
+        if ($session->approvalJudge !== null) {
+            $flags[] = '--approval-judge';
+            $flags[] = $session->approvalJudge ? 'on' : 'off';
         }
         if ($session->permissionProfile !== null && $session->permissionProfile !== '') {
             $flags[] = '--permission-profile';
@@ -124,6 +142,9 @@ final readonly class ArgumentBuilder
 
         if ($session->allowWorkspaceSwitch) {
             $flags[] = '--allow-workspace-switch';
+        }
+        if ($session->trustWorkspace) {
+            $flags[] = '--trust-workspace';
         }
         if ($session->disableRequestUserInput) {
             $flags[] = '--disable-request-user-input';

@@ -15,9 +15,17 @@ use Develate\MusecodeCli\Process\ProcessResult;
  * stdout parses cleanly. Stderr is returned with the process result: it
  * becomes `Result::$stderr`, or the `ProcessFailed` message when the run dies
  * without a terminal record.
+ *
+ * A long prompt travels in a private temporary file (`--prompt-file`) instead
+ * of an argument, which Linux caps at 128 KiB and Windows at 32,767 characters
+ * for the whole command line.
  */
 final readonly class ExecTransport implements Transport
 {
+    private const int MAX_ARGUMENT_BYTES = 100_000;
+
+    private const int MAX_WINDOWS_ARGUMENT_BYTES = 16_000;
+
     /**
      * @param  array<string, string|false>  $env  process environment applied to every run
      */
@@ -31,24 +39,53 @@ final readonly class ExecTransport implements Transport
 
     public function stream(RunRequest $request): \Generator
     {
-        $process = $this->processFactory->create(
-            $this->command($request),
-            $request->cwd(),
-            $request->timeout(),
-            $this->env,
-        );
+        $promptFile = $this->fitsArgument($request->prompt) ? null : $this->writePromptFile($request->prompt);
 
-        $lines = $process->lines($request->isCancelled);
-        foreach ($lines as $line) {
-            foreach ($this->parser->parseLine($line) as $item) {
-                yield $item;
+        try {
+            $process = $this->processFactory->create(
+                $this->arguments->build($this->binary, $request, $promptFile),
+                $request->cwd(),
+                $request->timeout(),
+                $this->env,
+            );
+
+            $lines = $process->lines($request->isCancelled);
+            foreach ($lines as $line) {
+                foreach ($this->parser->parseLine($line) as $item) {
+                    yield $item;
+                }
+            }
+
+            /** @var ProcessResult $result */
+            $result = $lines->getReturn();
+
+            return $result;
+        } finally {
+            if ($promptFile !== null) {
+                @unlink($promptFile);
             }
         }
+    }
 
-        /** @var ProcessResult $result */
-        $result = $lines->getReturn();
+    private function fitsArgument(string $prompt): bool
+    {
+        return strlen($prompt) <= (PHP_OS_FAMILY === 'Windows' ? self::MAX_WINDOWS_ARGUMENT_BYTES : self::MAX_ARGUMENT_BYTES);
+    }
 
-        return $result;
+    /** `tempnam()` creates the file readable by the current user only. */
+    private function writePromptFile(string $prompt): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'muse-prompt-');
+
+        if ($path === false || file_put_contents($path, $prompt) !== strlen($prompt)) {
+            if ($path !== false) {
+                @unlink($path);
+            }
+
+            throw new \RuntimeException('The prompt could not be written to a temporary file for Muse Code.');
+        }
+
+        return $path;
     }
 
     /** @return list<string> */

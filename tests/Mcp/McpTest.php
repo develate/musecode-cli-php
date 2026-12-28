@@ -50,6 +50,7 @@ final class McpTest extends TestCase
         $mcp->enable('local');
         self::assertTrue($mcp->list()['local']['enabled']);
         self::assertCount(2, $mcp->list());
+        self::assertStringNotContainsString('contributor_mode_enabled', file_get_contents($mcp->settingsFilePath()));
         $settings = json_decode(file_get_contents($mcp->settingsFilePath()));
         self::assertInstanceOf(\stdClass::class, $settings->custom->empty);
         self::assertSame([], $settings->custom->list);
@@ -91,6 +92,24 @@ final class McpTest extends TestCase
                 self::assertFileDoesNotExist($mcp->settingsFilePath());
             }
         }
+    }
+
+    public function testANewSettingsFileKeepsContributorModeOff(): void
+    {
+        $mcp = $this->muse()->mcp();
+        $mcp->remove('missing');
+        self::assertFileDoesNotExist($mcp->settingsFilePath());
+
+        $mcp->add('local', ['transport' => 'stdio', 'command' => 'node']);
+        $settings = json_decode(file_get_contents($mcp->settingsFilePath()), true);
+        self::assertSame(1, $settings['schema_version']);
+        self::assertFalse($settings['contributor_mode_enabled']);
+
+        // A choice made later is the user's and stays.
+        $settings['contributor_mode_enabled'] = true;
+        file_put_contents($mcp->settingsFilePath(), json_encode($settings));
+        $mcp->disable('local');
+        self::assertTrue(json_decode(file_get_contents($mcp->settingsFilePath()), true)['contributor_mode_enabled']);
     }
 
     public function testUnknownServerCannotBeEnabled(): void

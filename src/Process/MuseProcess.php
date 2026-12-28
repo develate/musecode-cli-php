@@ -53,7 +53,10 @@ final class MuseProcess
             }
             $stderr .= $process->getIncrementalErrorOutput();
         } catch (SymfonyProcessTimedOut $exception) {
-            throw new ProcessTimedOut($exception->getMessage(), 0, $exception);
+            // Often the only account of why the turn was still waiting.
+            $stderr .= $process->getIncrementalErrorOutput();
+
+            throw new ProcessTimedOut($exception->getMessage(), 0, $exception, $stderr);
         } finally {
             if ($process->isRunning()) {
                 $process->stop(0.2);

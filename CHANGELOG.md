@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-28
+
+- Add `SessionOptions::$contributorMode`, `$approvalJudge` and `$trustWorkspace` for `--contributor-mode`, `--approval-judge` and `--trust-workspace`. All are left to Muse Code unless set.
+- `Mcp` now writes `contributor_mode_enabled: false` when it creates a settings file, because a file without the setting can turn Contributor mode on for headless runs. Existing files keep their setting. Removing a server no longer creates a settings file.
+- Add `ProcessTimedOut::$stderr` with the CLI's diagnostics from a run that timed out.
+- `Muse::isAuthenticated()` recognises a cloud provider's token command in the settings file.
+- Document run timeouts for Muse Code 1.5.5, which retries rate-limited calls instead of ending the turn, its additional approvals, `required` MCP servers, session retention, safety identifiers and cloud providers.
+
+## 2026-12-27
+
+- Pass prompts above 100 KB (16 KB on Windows) to Muse Code with `--prompt-file` instead of as an argument, so long prompts no longer hit the operating system's argument limit.
+
 ## 2026-12-18
 
 - Add `Result::$usageSource` naming where token usage came from (stream summary, session log, terminal counters or none), and `Result::$stderr` with the CLI's diagnostics for completed runs. Muse Code 1.4.24 and later omit `run.usage` when they cannot count the whole run and explain why on stderr.

@@ -134,6 +134,28 @@ final class ArgumentBuilderTest extends TestCase
         );
     }
 
+    public function testDataUseReviewerAndTrustAreSentOnlyWhenChosen(): void
+    {
+        $build = static fn (SessionOptions $options): array => (new ArgumentBuilder)->build('muse', new RunRequest(
+            RunMode::Start, null, 'hi', $options,
+        ));
+        $options = (new SessionOptions(cwd: '/tmp/app'))
+            ->with(contributorMode: false, approvalJudge: false, trustWorkspace: true)
+            ->with(disableWrite: true)
+            ->withModel(null);
+
+        $this->assertSame(
+            ['muse', 'exec', '--json', '--contributor-mode', 'off', '--approval-judge', 'off',
+                '--disable-write', '--workspace', '/tmp/app', '--trust-workspace', '--', 'hi'],
+            $build($options),
+        );
+
+        $on = $build($options->with(contributorMode: true, approvalJudge: true, trustWorkspace: false));
+        $this->assertSame('on', $on[array_search('--contributor-mode', $on, true) + 1]);
+        $this->assertSame('on', $on[array_search('--approval-judge', $on, true) + 1]);
+        $this->assertNotContains('--trust-workspace', $on);
+    }
+
     public function testToolOutputCapRejectsValuesBelowTheCliMinimum(): void
     {
         $this->expectExceptionMessage('maxToolOutputBytes must be 0 or at least 9.');

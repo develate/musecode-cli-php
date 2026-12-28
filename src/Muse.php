@@ -237,8 +237,9 @@ final class Muse
     }
 
     /**
-     * A local authentication hint based on the environment key or auth file.
-     * The check reads no credential store and makes no network request.
+     * A local authentication hint based on the environment key, the auth file
+     * or a cloud provider's token command in the settings file. The check reads
+     * no credential store, runs no command and makes no network request.
      */
     public function isAuthenticated(): bool
     {
@@ -248,7 +249,20 @@ final class Muse
             return true;
         }
 
-        return is_file($this->authFilePath());
+        return is_file($this->authFilePath()) || $this->usesTokenCommand();
+    }
+
+    /** Whether settings get the credential from a command, as for Google Cloud and Azure. */
+    private function usesTokenCommand(): bool
+    {
+        $json = @file_get_contents($this->mcp()->settingsFilePath());
+        $settings = is_string($json) ? json_decode($json, true) : null;
+        $endpoint = is_array($settings) ? ($settings['endpoint_transport'] ?? null) : null;
+
+        return is_array($endpoint)
+            && ($endpoint['auth'] ?? null) === 'command'
+            && is_array($endpoint['bearer_command'] ?? null)
+            && $endpoint['bearer_command'] !== [];
     }
 
     /**
